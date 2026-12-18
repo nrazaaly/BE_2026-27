@@ -1,18 +1,18 @@
 # blade_param
 
-Profil d'aube paramétré par 11 variables, et déformation RBF du maillage SU2 associé.
+Parameterized blade profile using 11 design variables, with RBF-based deformation of the associated SU2 mesh.
 
+```text
+main_param.py    x -> profile point cloud
+mod_param.py     parameterization (B-spline, 11 control points displaced along their normals)
+mod_deform.py    RBF deformation of the initial mesh to match the new profile
+data/            CP.dat, knot.dat (reference B-spline), mesh_baseline.su2 (initial mesh)
+x.dat            example: x vector for the reference profile
 ```
-main_param.py    x -> nuage de points du profil
-mod_param.py     paramétrisation (B-spline, 11 points de contrôle déplacés selon la normale)
-mod_deform.py    déformation RBF du maillage initial vers le nouveau profil
-data/            CP.dat, knot.dat (B-spline de référence), mesh_baseline.su2 (maillage initial)
-x.dat            exemple : x du profil de référence
-```
 
-Installation : `pip install torch numpy scipy`
+**Installation:** `pip install torch numpy scipy`
 
-## Utilisation
+## Usage
 
 ```bash
 python3 main_param.py --x 0 0 0 0 0 0 0 0 0 0 0 --out geo.dat
@@ -25,17 +25,16 @@ python3 mod_deform.py --file x.dat --meshInit data/mesh_baseline.su2 --meshDefor
 from main_param import x_to_cloud
 from mod_deform import deform
 
-cloud = x_to_cloud(x)                                          # (1100, 2) en m
+cloud = x_to_cloud(x)                                          # (1100, 2) in m
 n_cells, quality = deform(x, "data/mesh_baseline.su2", "meshNew.su2")
 ```
 
-Dans une boucle, `deform` ne lit le maillage initial et ne factorise le système RBF
-qu'au premier appel (~0,2 s par maillage ensuite).
+When called repeatedly in an optimization loop, `deform` reads the initial mesh and factorizes the RBF system only on the first call (~0.2 s per mesh thereafter).
 
-## Le vecteur x
+## Design vector x
 
-- 11 valeurs normalisées dans [-1, 1] (les valeurs hors de cet intervalle sont ramenées à ±1).
-- `x[k]` déplace le point de contrôle `CP` selon sa normale, de `x_min` (pour -1) à `x_max` (pour +1), linéairement :
+- 11 normalized values in [-1, 1] (values outside this range are clipped to ±1).
+- `x[k]` displaces control point `CP` along its normal, from `x_min` (at -1) to `x_max` (at +1), using linear interpolation:
 
 | k | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 |
 |---|---|---|---|---|---|---|---|---|---|---|---|
@@ -43,21 +42,11 @@ qu'au premier appel (~0,2 s par maillage ensuite).
 | x_min (mm) | -0.8 | -0.3 | -0.5 | -1.5 | -1.5 | -0.2 | -0.2 | -2 | -2 | -2 | -2 |
 | x_max (mm) | 0.8 | 1 | 1 | 1.5 | 1.5 | 1 | 2 | 2 | 2 | 1.5 | 1.5 |
 
-- `x[0]` déplace aussi les CP 0, 29 et 30 (bord de fuite).
-- Les bornes ne sont pas symétriques : le profil de référence (déplacement nul) n'est **pas**
-  `x = 0` mais `mod_param.X_REF` (valeurs dans `x.dat`).
+- `x[0]` also displaces CPs 0, 29 and 30 (trailing edge).
+- The bounds are asymmetric: the reference profile (zero displacement) does **not** correspond to `x = 0`, but to `mod_param.X_REF` (values provided in `x.dat`).
 
-## Sorties
+## Outputs
 
-- **Nuage** : 1100 points (x, y) en m. Le point i est à l'abscisse curviligne relative i/1100,
-  en partant du bord de fuite, dans le même ordre pour tout x.
-- **Maillage** : même topologie et mêmes marqueurs que le maillage initial, seules les coordonnées
-  des nœuds changent. Les nœuds de paroi (`WALL`) sont placés sur le nouveau profil.
-  `quality` = min(aire nouvelle / aire initiale) ; `quality <= 0` signifie des mailles retournées
-  (cas de `x = +1` partout).
-
-Le message `WARNING: blade <-> WALL-node matching residual is 1.370e-04` est normal : le maillage
-initial a été construit sur le nuage de points d'origine, avant son approximation par la B-spline
-(écart ≤ 0,14 mm).
-
-Basé sur `_geo.py` et `_rbf.py` d'Alexandre Brun.
+- **Point cloud:** 1100 points (x, y) in m. Point *i* is located at the relative arc-length position *i/1100*, starting from the trailing edge. The point ordering is consistent for all design vectors.
+- **Mesh:** same topology and markers as the initial mesh; only node coordinates are modified. Wall nodes (`WALL`) lie on the new profile.
+- `quality` = minimum (new cell area / initial cell area). A value of `quality <= 0` indicates inverted cells (e.g. when all components of `x = +1`).
